@@ -31,6 +31,8 @@
   var BUCKET = 'productos';
   var CARRITO_KEY = 'levitico:carrito:v2';
   var FAVS_KEY = 'levitico:favoritos:v2';
+  var VISITANTE_KEY = 'levitico:visitante:v1';
+  var VISITA_SESION_KEY = 'levitico:visita_hora:v1';
 
   /* --------------------------------- Tipos ---------------------------------- */
 
@@ -676,6 +678,68 @@
       .catch(function () { return false; });
   }
 
+  /* --------------------------------- Visitas -------------------------------- */
+
+  /** Genera o recupera un identificador anónimo del navegador (sin datos personales). */
+  function obtenerIdVisitante() {
+    var actual = '';
+    try { actual = String(global.localStorage.getItem(VISITANTE_KEY) || '').trim(); } catch (err) {}
+    if (actual.length >= 8 && actual.length <= 80) return actual;
+
+    var nuevo = (global.crypto && typeof global.crypto.randomUUID === 'function')
+      ? global.crypto.randomUUID()
+      : (idUnico('vis') + '-' + Math.random().toString(36).slice(2, 10));
+
+    try { global.localStorage.setItem(VISITANTE_KEY, nuevo); } catch (err) {}
+    return nuevo;
+  }
+
+  /** Registra una visita anónima a la tienda (máximo una por hora por persona). */
+  function registrarVisita(ruta) {
+    if (!configurado().ok) return Promise.resolve(false);
+
+    var claveHora = new Date().toISOString().slice(0, 13);
+    try {
+      if (global.sessionStorage.getItem(VISITA_SESION_KEY) === claveHora) {
+        return Promise.resolve(true);
+      }
+    } catch (err) {}
+
+    var visitante = obtenerIdVisitante();
+    var destino = limpiar(ruta || (global.location && global.location.pathname) || '/', 120) || '/';
+
+    return Promise.resolve(
+      cliente().from('visitas').insert({ visitante: visitante, ruta: destino })
+    )
+      .then(function (res) {
+        var duplicada = res && res.error && String(res.error.code || '') === '23505';
+        if (!res.error || duplicada) {
+          try { global.sessionStorage.setItem(VISITA_SESION_KEY, claveHora); } catch (err) {}
+          return true;
+        }
+        return false;
+      })
+      .catch(function () { return false; });
+  }
+
+  /** Resumen de visitantes de la tienda (solo visible con sesión de administrador). */
+  function cargarResumenVisitas() {
+    if (!configurado().ok) {
+      return Promise.resolve({ personas: 0, totales: 0, hoy: 0, semana: 0 });
+    }
+    return Promise.resolve(cliente().rpc('resumen_visitas'))
+      .then(function (res) {
+        if (res.error) throw res.error;
+        var d = res.data || {};
+        return {
+          personas: Math.max(0, Number(d.personas) || 0),
+          totales: Math.max(0, Number(d.totales) || 0),
+          hoy: Math.max(0, Number(d.hoy) || 0),
+          semana: Math.max(0, Number(d.semana) || 0)
+        };
+      });
+  }
+
   /* --------------------------------- Filtros -------------------------------- */
 
   function coincideCategoria(producto, categoria) {
@@ -772,6 +836,8 @@
     cargarPedidos: cargarPedidos,
     suscribir: suscribir,
     registrarEvento: registrarEvento,
+    registrarVisita: registrarVisita,
+    cargarResumenVisitas: cargarResumenVisitas,
     tallasDe: tallasDe,
     tipoLabel: tipoLabel,
     publicoLabel: publicoLabel,

@@ -38,6 +38,7 @@
   };
 
   var pedidos = [];
+  var visitas = { personas: 0, totales: 0, hoy: 0, semana: 0 };
   var confirmaciones = Object.create(null);
   var saliendo = false;
 
@@ -290,11 +291,13 @@
       conectarFormulario();
       conectarLista();
       conectarPedidos();
+      conectarVisitas();
       panelListo = true;
     }
     limpiarFormulario();
     cargarCatalogo();
     cargarPedidos();
+    cargarVisitas();
   }
 
   function rellenarSelects() {
@@ -1191,6 +1194,49 @@
     $('statPublicados').textContent = lista.filter(function (p) { return p.activo !== false; }).length;
     $('statOcultos').textContent = lista.filter(function (p) { return p.activo === false; }).length;
     $('statPedidos').textContent = pedidos.length;
+    if ($('statVisitas')) {
+      $('statVisitas').textContent = visitas.personas;
+    }
+    if ($('statVisitasDetalle')) {
+      $('statVisitasDetalle').textContent = 'Hoy: ' + visitas.hoy + ' · Visitas: ' + visitas.totales;
+    }
+  }
+
+  /* --------------------------------- Visitas -------------------------------- */
+
+  function cargarVisitas() {
+    var btn = $('btnRecargarVisitas');
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add('is-cargando');
+    }
+
+    return S.cargarResumenVisitas()
+      .then(function (datos) {
+        visitas = datos;
+        actualizarResumen();
+        return datos;
+      })
+      .catch(function (err) {
+        console.error('Error al cargar visitas:', err);
+        if ($('statVisitasDetalle')) {
+          $('statVisitasDetalle').textContent = 'Sin datos de visitas';
+        }
+      })
+      .then(function () {
+        if (btn) {
+          btn.disabled = false;
+          btn.classList.remove('is-cargando');
+        }
+      });
+  }
+
+  function conectarVisitas() {
+    var btn = $('btnRecargarVisitas');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      cargarVisitas().then(function () { toast('Contador de visitas actualizado.'); });
+    });
   }
 
   /* --------------------------------- Pedidos -------------------------------- */

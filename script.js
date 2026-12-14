@@ -1151,13 +1151,79 @@
     if (mega && mega.classList.contains('is-open')) { cerrarMega(); }
   });
 
+  /* ---------------------- Actualización sin caché --------------------------- */
+
+  function limpiarCacheYRecargar(boton) {
+    if (boton) {
+      boton.disabled = true;
+      boton.classList.add('is-cargando');
+    }
+    toast('Actualizando página sin caché…');
+
+    var tareas = [];
+
+    if (window.caches && typeof window.caches.keys === 'function') {
+      tareas.push(
+        window.caches.keys()
+          .then(function (claves) {
+            return Promise.all(claves.map(function (k) { return window.caches.delete(k); }));
+          })
+          .catch(function () {})
+      );
+    }
+
+    if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+      tareas.push(
+        navigator.serviceWorker.getRegistrations()
+          .then(function (regs) {
+            return Promise.all(regs.map(function (r) { return r.unregister(); }));
+          })
+          .catch(function () {})
+      );
+    }
+
+    ['index.html', 'styles.css', 'config.js', 'store.js', 'script.js'].forEach(function (archivo) {
+      if (typeof window.fetch === 'function') {
+        tareas.push(
+          window.fetch(archivo, { cache: 'reload', credentials: 'same-origin' }).catch(function () {})
+        );
+      }
+    });
+
+    Promise.all(tareas).then(function () {
+      try {
+        var url = new URL(window.location.href);
+        url.searchParams.set('_v', String(Date.now()));
+        window.location.replace(url.toString());
+      } catch (err) {
+        window.location.reload();
+      }
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-actualizar]'), function (btn) {
+    btn.addEventListener('click', function () {
+      limpiarCacheYRecargar(btn);
+    });
+  });
+
   /* -------------------------------- Arranque -------------------------------- */
 
   $('anioActual').textContent = new Date().getFullYear();
 
+  try {
+    var urlActual = new URL(window.location.href);
+    if (urlActual.searchParams.has('_v')) {
+      urlActual.searchParams.delete('_v');
+      window.history.replaceState(null, '', urlActual.pathname + urlActual.search + urlActual.hash);
+      toast('Página actualizada con los últimos cambios.', 'ok');
+    }
+  } catch (err) {}
+
   pintarContacto();
   renderCarrito();
   cargarCatalogo();
+  S.registrarVisita(window.location.pathname || '/');
 
   // Refresca el catálogo si el dueño publica cambios desde el panel
   document.addEventListener('visibilitychange', function () {

@@ -550,6 +550,61 @@ create policy "media_borrado_admin"
   to authenticated
   using (bucket_id = 'productos' and public.es_admin());
 
+-- ---------------------------------------------------------------------------
+-- 9. VISITAS A LA TIENDA (contador anónimo para el panel)
+-- ---------------------------------------------------------------------------
+create table if not exists public.visitas (
+  id            uuid primary key default gen_random_uuid(),
+  visitante     text not null check (char_length(trim(visitante)) between 8 and 80),
+  ruta          text not null default '/' check (char_length(ruta) <= 120),
+  ventana_hora  text not null default to_char(now() at time zone 'America/Bogota', 'YYYY-MM-DD-HH24'),
+  creado_en     timestamptz not null default now(),
+  constraint visitas_visitante_hora_uk unique (visitante, ventana_hora)
+);
+
+create index if not exists visitas_creado_idx on public.visitas (creado_en desc);
+create index if not exists visitas_visitante_idx on public.visitas (visitante);
+
+alter table public.visitas enable row level security;
+
+drop policy if exists "visitas_registro_publico" on public.visitas;
+create policy "visitas_registro_publico"
+  on public.visitas for insert
+  to anon, authenticated
+  with check (
+    char_length(trim(visitante)) between 8 and 80
+    and char_length(ruta) <= 120
+  );
+
+drop policy if exists "visitas_lectura_admin" on public.visitas;
+create policy "visitas_lectura_admin"
+  on public.visitas for select
+  to authenticated
+  using (public.es_admin());
+
+create or replace function public.resumen_visitas()
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+  select jsonb_build_object(
+    'personas', coalesce(count(distinct visitante), 0),
+    'totales',  coalesce(count(*), 0),
+    'hoy',      coalesce(count(distinct visitante) filter (
+                  where (creado_en at time zone 'America/Bogota')::date = (now() at time zone 'America/Bogota')::date
+                ), 0),
+    'semana',   coalesce(count(distinct visitante) filter (
+                  where creado_en >= now() - interval '7 days'
+                ), 0)
+  )
+  from public.visitas;
+$$;
+
+revoke all on function public.resumen_visitas() from public, anon;
+grant execute on function public.resumen_visitas() to authenticated;
+
 -- ============================================================================
 -- LISTO. El catálogo arranca vacío: carga el primer producto desde
 -- /admin.html después de crear tu usuario administrador.
